@@ -1,0 +1,56 @@
+:root {
+  font: 16px/1.55 system-ui, sans-serif;
+  color: #192932;
+  background: #edf1f4;
+  --ink: #16384a;
+  --stroke: #bac9d2;
+  --panel: #fbfdff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #154f71; }
+.bar {
+  color: #f8fbfe;
+  background: #173748;
+  padding: 15px clamp(16px, 7vw, 93px);
+  min-height: 65px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.bar a { color: inherit; text-decoration: none; font-size: 1.3rem; font-weight: 650; }
+.bar p { margin: 0; font-size: 0.9rem; }
+main, #feedback { width: min(1080px, calc(100% - 32px)); margin: 20px auto; }
+h1, h2, h3, p { margin: 0 0 9px; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.6rem); }
+h2 { font-size: 1.16rem; }
+main > * + * { margin-top: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr)); gap: 12px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); gap: 13px; align-items: start; }
+.stack { display: grid; gap: 12px; }
+.card, form { background: var(--panel); border: 1px solid var(--stroke); padding: 16px; border-radius: 6px; }
+.card:focus { outline: 2px solid #8e6720; }
+form, label { display: grid; gap: 8px; }
+.line, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+nav a { padding: 8px 0; }
+a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 2px; }
+input, select, button { font: inherit; padding: 6px 9px; min-height: 42px; border-radius: 4px; }
+input, select { width: 100%; min-width: 0; color: inherit; background: white; border: 1px solid #889eac; }
+button { justify-self: start; cursor: pointer; color: white; background: var(--ink); border: 1px solid var(--ink); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #936118; outline-offset: 2px; }
+.good { color: #18523a; }
+.warning { color: #873924; }
+.secondary { color: #3e5b6c; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; padding: 6px 7px; border-bottom: 1px solid #d4dde3; }
+canvas { display: block; width: 100%; height: auto; background: #f4f8fd; }
+.hash { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: .86rem; }
+#feedback:empty { margin: 0; }
+@media (max-width: 650px) { .columns { grid-template-columns: 1fr; } }
+textarea { width: 100%; resize: vertical; font: 0.9rem/1.4 ui-monospace, monospace; }
+code { overflow-wrap: anywhere; }
