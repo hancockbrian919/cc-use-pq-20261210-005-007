@@ -6,8 +6,15 @@ import { applySheet } from '../qualification/sheet.js';
 import { capture } from '../qualification/readings.js';
 import { requireTruth, token } from '../qualification/values.js';
 import { cert, seal, sign } from './releases.js';
+import { checkObject, captureReworkReading, createRework, registerCorrection,
+  registerReplacement, signRework, verifyReworks } from './rework.js';
 
-const operations = { reading: capture, import: applySheet, sign };
+const operations = {
+  reading: capture, import: applySheet, sign,
+  'rework-create': createRework, 'rework-check': checkObject,
+  'rework-reading': captureReworkReading, 'rework-replace': registerReplacement,
+  correction: registerCorrection, 'rework-sign': signRework,
+};
 const schema = `
 CREATE TABLE IF NOT EXISTS batch_file (
   id TEXT PRIMARY KEY, version INTEGER NOT NULL, contents TEXT NOT NULL CHECK(json_valid(contents))
@@ -18,11 +25,17 @@ CREATE TABLE IF NOT EXISTS request (
 `;
 
 function blank(id) {
-  return { id, revision: 0, readings: [], decisions: [] };
+  return { id, revision: 0, readings: [], decisions: [], reworks: [], corrections: [] };
+}
+
+function normalize(file) {
+  file.reworks ??= [];
+  file.corrections ??= [];
+  return file;
 }
 
 function verify(row) {
-  const file = JSON.parse(row.contents);
+  const file = normalize(JSON.parse(row.contents));
   requireTruth(row.id === file.id && row.version === file.revision && Array.isArray(file.readings) &&
     Array.isArray(file.decisions) && file.revision === file.readings.length &&
     file.readings.every((r, index) => r.id === index + 1),
@@ -33,9 +46,10 @@ function verify(row) {
       decision.evidenceRevision === decision.readings.length &&
       decision.evidenceRevision <= file.revision &&
       (!index || file.decisions[index - 1].evidenceRevision < decision.evidenceRevision) &&
-      seal(decision.readings) === seal(file.readings.slice(0, decision.evidenceRevision)),
+      seal(decision.readings.slice(0, decision.evidenceRevision)) === seal(file.readings.slice(0, decision.evidenceRevision)),
     'storage', '签发记录没有对应的原始检测证据', 500);
   }
+  verifyReworks(file);
   return file;
 }
 
@@ -68,7 +82,7 @@ export function openLedger(filename, clock = () => new Date()) {
   function get(id) {
     requireTruth(lot(id), 'batch', '批次不存在', 404);
     const row = lookup.get(id);
-    return row ? JSON.parse(row.contents) : blank(id);
+    return row ? normalize(JSON.parse(row.contents)) : blank(id);
   }
 
   function perform(action, id, request, input) {

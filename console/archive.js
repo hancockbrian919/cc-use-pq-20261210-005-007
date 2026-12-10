@@ -1,6 +1,5 @@
 import { proofCard } from './proof-card.js';
 import { el, field, gridTable, link, names, readingValue, select, stages, title, tr } from './ui.js';
-
 function decision(data, read, report, live, focus) {
   const active = new Set(data.evaluation.units.flatMap(row => row.findings.map(finding => finding.id)));
   const proof = proofCard(data.number, read, report, live);
@@ -47,8 +46,31 @@ function delta(value) {
       el('p', {}, '没有不同的有效读数。'));
 }
 
-export async function render({ id, read, query, open, report, live }) {
-  const { records } = await read('archive');
+function correctionsPanel(id, corrections, write, report, refresh) {
+  const reading = el('input', { type: 'number', min: 1, max: 999999, required: true, placeholder: '被更正的读数编号' });
+  const by = el('input', { maxlength: 28, required: true });
+  const reason = el('input', { maxlength: 160, required: true });
+  const value = el('input', { maxlength: 12, placeholder: '可选更正值' });
+  const form = el('form', { onsubmit: async event => {
+    event.preventDefault();
+    try {
+      await write('correction', { reading: Number(reading.value), by: by.value, reason: reason.value,
+        ...(value.value.trim() ? { value: /^\d+$/.test(value.value.trim()) ? Number(value.value) : value.value.trim() } : {}) });
+      await refresh();
+    } catch (error) { report(error.message, true); }
+  } }, el('h2', {}, '原批更正'),
+    el('p', { class: 'secondary' }, '更正说明它替代哪条曾被返工引用的读数；原签发冻结记录不变。'),
+    el('div', { class: 'pair' }, field('原读数编号', reading), field('原批经办人', by)),
+    field('更正说明', reason), field('可选更正值', value),
+    el('button', { type: 'submit', 'data-correction-submit': '' }, '登记更正'));
+  const list = corrections.length ? gridTable(['更正', '替代读数', '经办人', '时间 UTC', '说明', '更正值'],
+    corrections.map(row => tr({ 'data-correction-row': row.id }, [row.id, '#' + row.readingId, row.by, row.at,
+      row.reason, row.value ?? '—']))) : el('p', {}, '尚无原批更正。');
+  return el('section', { class: 'card', 'data-corrections': corrections.length }, form, list);
+}
+
+export async function render({ id, read, write, query, open, report, live, refresh }) {
+  const [{ records, corrections }, info] = await Promise.all([read('archive'), read('details')]);
   const header = title(id + ' 签发档案');
   if (!records.length) return [header, el('p', {}, '当前批次尚无签发记录。')];
   const current = query.get('number') ?? records[0].number;
@@ -65,5 +87,10 @@ export async function render({ id, read, query, open, report, live }) {
       changes = el('p', { class: 'warning' }, error.message);
     }
   }
-  return [header, selectDate, decision(snapshot, read, report, live, query.get('reading')), criteria, changes].filter(Boolean);
+  const reworkEntry = info.profile === 'cover' ? el('section', { class: 'card rework-entry' },
+    el('h2', {}, '设备罩件返工'),
+    el('p', {}, '可从当前签发 #' + current + ' 创建一次返工，按实际工序与实物核对原测量。'),
+    link('从签发 #' + current + ' 创建返工', { id, view: 'rework', new: '1', number: current })) : null;
+  return [header, selectDate, reworkEntry, decision(snapshot, read, report, live, query.get('reading')),
+    correctionsPanel(id, corrections, write, report, refresh), criteria, changes].filter(Boolean);
 }

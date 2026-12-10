@@ -13,15 +13,25 @@ test('真实打包让分布和凭据模块只在各自工作区载入', async t 
   const split = await build('split', join(root, 'split'));
   const full = await build('single', join(root, 'single'));
   const main = split.chunks.find(row => row.entry);
-  assert.equal(main.dynamic.length, 5);
+  assert.equal(main.dynamic.length, 7);
   assert.equal(full.chunks.length, 1);
   assert.ok(main.bytes < full.chunks[0].bytes);
   assert.ok(main.brotli < full.chunks[0].brotli);
   assert.ok(!main.modules.includes('console/chart-engine.js'));
   assert.ok(!main.modules.includes('console/proof-card.js'));
+  assert.ok(!main.modules.includes('console/rework.js'));
+  assert.ok(!main.modules.includes('console/catalog.js'));
+  const catalog = split.chunks.find(row => row.modules.includes('console/catalog.js'));
+  assert.ok(catalog.path.startsWith('/assets/catalog-'));
   const chart = split.chunks.find(row => row.modules.includes('console/chart-engine.js'));
   assert.ok(chart.path.startsWith('/assets/chart-'));
   assert.ok(full.chunks[0].modules.includes('console/chart-engine.js'));
+  const rework = split.chunks.find(row => row.modules.includes('console/rework.js'));
+  assert.ok(rework.path.startsWith('/assets/rework-'));
+  assert.ok(rework.dynamic.some(path => path.includes('rework-workbench-')));
+  assert.ok(rework.dynamic.some(path => path.includes('rework-trace-')));
+  assert.ok(rework.dynamic.some(path => path.includes('rework-studio-')));
+  assert.ok(rework.bytes < 10000, '直达返工页核心分块应保持轻量');
   for (const chunk of split.chunks) {
     const file = await readFile(join(root, 'split', chunk.path));
     assert.equal(file.byteLength, chunk.bytes);

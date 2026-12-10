@@ -8,7 +8,7 @@ export const instruments = Object.freeze({
   lens: { name: '目视检验台', metric: 'visual', from: '2026-11-10', until: '2026-12-20' },
 });
 
-function unitSpec(info, raw, recordedAt) {
+export function unitSpec(info, raw, recordedAt) {
   requireTruth(profiles[info.profile].units.includes(raw.unit), 'unit', '样件必须属于当前批次');
   requireTruth(Object.hasOwn(checks, raw.metric), 'metric', '不存在该试验指标');
   requireTruth(Object.hasOwn(instruments, raw.instrument) && instruments[raw.instrument].metric === raw.metric,

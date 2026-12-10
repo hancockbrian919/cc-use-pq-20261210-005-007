@@ -15,19 +15,21 @@ function signer(info, check, write, report, refresh) {
   const choice = select('outcome', options, check.state === 'eligible' ? 'release' : 'hold');
   const inspector = el('input', { name: 'inspector', required: true, maxlength: 28 });
   const note = el('input', { name: 'note', required: true, maxlength: 160 });
+  const material = el('input', { name: 'material', maxlength: 120, placeholder: '牌号 · 炉批号 · 质证书号（可选）' });
   const confirm = el('button', { type: 'submit', disabled: !!signed }, '签发结论');
   return el('form', { onsubmit: async event => {
     event.preventDefault();
     confirm.disabled = true;
     try {
-      await write('sign', { expected: check.revision, outcome: choice.value, inspector: inspector.value, note: note.value });
+      await write('sign', { expected: check.revision, outcome: choice.value, inspector: inspector.value,
+        note: note.value, material: material.value.trim() ? { note: material.value.trim() } : null });
       refresh();
     } catch (error) {
       report(error.message, true);
       confirm.disabled = false;
     }
   } }, el('h2', {}, '质量结论'), field('处置结果', choice), field('质量负责人', inspector),
-  field('签发说明', note), confirm,
+  field('签发说明', note), field('本批确认材料（可选）', material), confirm,
   signed ? el('p', { 'data-signed': info.number }, '本版已有结论 ' + stages[info.outcome] + ' #' + info.number) : null,
   info.number ? link('查阅签发档案', { view: 'archive', id: info.id }) : null);
 }

@@ -4,6 +4,7 @@ import { instruments, readHistory } from '../qualification/readings.js';
 import { integer, Invalid, requireTruth } from '../qualification/values.js';
 import { evidence } from './evidence.js';
 import { certificate, changes, decisionAt, summaries } from './releases.js';
+import { compactRework, findRework, projectRework, reworkSummaries, traceRework } from './rework.js';
 
 function intValue(value, min, max, name) {
   requireTruth(typeof value === 'string' && /^\d{1,6}$/.test(value), 'number', name + '不是有效整数');
@@ -36,10 +37,21 @@ export function read(ledger, path, params) {
     case 'history': return { revision: file.revision,
       readings: readHistory(info, file, params.get('unit'), params.get('metric')) };
     case 'inspect': return qualify(info, file);
-    case 'archive': return { records: summaries(file) };
+    case 'archive': return { records: summaries(file), corrections: file.corrections ?? [] };
     case 'decision': return decisionAt(file, number('number'));
-    case 'evidence': return evidence(decisionAt(file, number('number')), number('reading'));
+    case 'evidence': return evidence(decisionAt(file, number('number')), number('reading'), file);
     case 'changes': return changes(decisionAt(file, number('before')), decisionAt(file, number('after')));
+    case 'reworks': return { rows: reworkSummaries(file) };
+    case 'rework': {
+      const rw = findRework(file, params.get('rw') ?? '');
+      return compactRework({ ...projectRework(info, file, rw), now: ledger.now() });
+    }
+    case 'rework-trace': {
+      const rw = findRework(file, params.get('rw') ?? '');
+      const q = params.get('q') ?? '';
+      requireTruth(q.length <= 60, 'filter', '追溯条件过长');
+      return traceRework(info, file, rw, q);
+    }
     case 'distribution': {
       const metric = params.get('metric');
       requireTruth(['thickness', 'distortion'].includes(metric), 'metric', '只有数值试验可绘制分布');

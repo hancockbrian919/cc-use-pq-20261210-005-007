@@ -11,7 +11,7 @@ export async function build(mode, output) {
   const bundle = await rollup({ input: resolve(root, 'console/main.js') });
   try {
     const built = await bundle.write({ dir: output, format: 'es', inlineDynamicImports: mode === 'single',
-      entryFileNames: 'assets/[name]-[hash].js', chunkFileNames: 'assets/[name]-[hash].js' });
+      compact: true, entryFileNames: 'assets/[name]-[hash].js', chunkFileNames: 'assets/[name]-[hash].js' });
     const chunks = built.output.filter(row => row.type === 'chunk').map(row => ({
       path: '/' + row.fileName,
       entry: row.isEntry,

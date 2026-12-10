@@ -1,12 +1,13 @@
-import { catalog } from './catalog.js';
 import { api, el, link, title } from './ui.js';
 
 const views = {
+  catalog: ['批次目录', () => import('./catalog.js')],
   sheet: ['清单导入', () => import('./sheet.js')],
   check: ['放行核对', () => import('./check.js')],
   input: ['检测录入', () => import('./register.js')],
   chart: ['读数分布', () => import('./chart.js')],
   archive: ['签发档案', () => import('./archive.js')],
+  rework: ['返工工位', () => import('./rework.js')],
 };
 const main = document.querySelector('#main');
 const feedback = document.querySelector('#feedback');
@@ -19,7 +20,7 @@ function open(args) {
 }
 
 function scope(id, area) {
-  return el('nav', { 'aria-label': '批次工作区' }, link('批次目录', {}),
+  return el('nav', { 'aria-label': '批次工作区' },
     Object.entries(views).map(([view, [name]]) => el('a', {
       href: '/?' + new URLSearchParams({ view, id }), 'aria-current': view === area ? 'page' : null,
     }, name)));
@@ -62,7 +63,8 @@ async function render() {
   main.replaceChildren(...(area === 'catalog' ? [] : [scope(id, area)]));
   report('');
   try {
-    const view = area === 'catalog' ? catalog : (await views[area][1]()).render;
+    const module = await views[area][1]();
+    const view = module.render ?? module.catalog;
     const rows = await view({ id, read, write, query, open, report, refresh, live });
     if (!live()) return;
     main.append(...rows);

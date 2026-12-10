@@ -134,6 +134,195 @@ export async function journey(page, origin, phase) {
   return { newest, original, trace, oldTrace, oldPoints, recent, oldImage, newImage, csv: digest(report.body) };
 }
 
+const RW_BATCH = 'P-023';
+const RW_ID = 'RW-P023-01';
+
+async function rwPost(page, path, data, request) {
+  return page.evaluate(async ({ path, data, request }) => {
+    const response = await fetch('/api/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'P-023', request, data }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, { path, data, request });
+}
+
+async function rwMeasure(page, key, value, at, analyst) {
+  await page.locator('[data-item-action="' + key + '"]').click();
+  const metric = key.split(':')[1];
+  await page.getByLabel('检测设备').selectOption(metric === 'visual' ? 'lens' : metric === 'distortion' ? 'flat' : 'gauge');
+  const reading = page.getByLabel('读数', { exact: true });
+  if (metric === 'visual') await reading.selectOption(value);
+  else await reading.fill(String(value));
+  await page.getByLabel('检验员').fill(analyst);
+  await page.getByLabel('检测时间（UTC）').fill(at);
+  await page.locator('[data-rework-register]').click();
+}
+
+// 窄屏弱网验收：从既有沿用又有待核项目的返工直达页进入，完成凭证核对、实物核查、检测与签发。
+export async function rework(page, origin, phase) {
+  // 1) 现场从原放行签发 #1 创建一次返工（建单过程在直达页计量之前完成）。
+  await page.goto(origin + '/?view=rework&new=1&id=' + RW_BATCH);
+  await page.locator('[data-rework-create]').waitFor();
+  assert.equal(await page.getByLabel('原签发号').inputValue(), '1');
+  await page.locator('[data-source-material]').filter({ hasText: 'MAT-CERT-20261129-03' }).waitFor();
+  await page.getByLabel('实际工序 T3').selectOption('replaced');
+  await page.locator('[data-serial="T3"]').fill('SN-CV-2612-0317');
+  await page.getByLabel('实际工序 T4').selectOption('multi');
+  await page.getByLabel('返工经办人').fill('林工');
+  await page.getByLabel('返工原因').fill('表面返工后按实际工序与实物复核');
+  await page.locator('[data-rework-create-submit]').click();
+  await page.locator('[data-rw-id="' + RW_ID + '"]').waitFor();
+
+  // 2) 检验员从返工直达页重新进入；计量到“录入动作及其有效依据可用”为止。
+  await page.goto(origin + '/?view=rework&id=' + RW_BATCH + '&rw=' + RW_ID);
+  await page.locator('[data-rework-ready]').waitFor();
+  assert.equal(await page.locator('[data-next-action]').getAttribute('data-next-action'), 'T1:distortion');
+  assert.match(await page.locator('[data-rw-id]').first().textContent(), /RW-P023-01/);
+  assert.match(await page.locator('[data-material]').first().textContent(), /MAT-CERT-20261129-03/);
+  const t1Thickness = page.locator('[data-item-card="T1:thickness"]');
+  assert.equal(await t1Thickness.getAttribute('data-basis-reading'), '1');
+  assert.match(await t1Thickness.textContent(), /760/);
+  assert.match(await t1Thickness.textContent(), /P023-T1/);
+  const t2Thickness = page.locator('[data-item-card="T2:thickness"]');
+  assert.equal(await t2Thickness.getAttribute('data-basis-reading'), '4');
+  assert.match(await t2Thickness.textContent(), /755/);
+  assert.ok(await page.locator('[data-item-action="T1:distortion"]').count());
+  await phase('rework', 'entry');
+
+  // 3) 换件凭证送达前，先在 T3（已更换新实物）登记厚度结果；结果保留但待凭证核对归属。
+  await rwMeasure(page, 'T3:thickness', 768, '2026-12-10T09:05', '林工');
+  await page.locator('[data-item-card="T3:thickness"][data-rw-reading="1"]').waitFor();
+  await phase('rework', 'early');
+
+  // 4) 打开实物/凭证/签发面板（懒加载分块，不计入直达页 17 KiB 关口）。
+  await page.locator('[data-workbench-open]').click();
+  await page.locator('[data-objects]').waitFor();
+  await phase('rework', 'workbench');
+
+  // 5) 同次办理中收到影响 T3 一件实物的换件凭证；响应须在 3 KiB 内给出影响与可继续检查。
+  await page.locator('[data-cert-no]').fill('HC-2612-07');
+  await page.locator('[data-cert-by]').fill('陆凭证');
+  await page.locator('[data-cert-submit="O3"]').click();
+  const impact = page.locator('[data-replace-impact][data-cert="HC-2612-07"]');
+  await impact.waitFor();
+  const continuable = await impact.locator('[data-continuable]').getAttribute('data-continuable');
+  assert.equal(continuable.split(',').length, 10);
+  assert.ok((await impact.locator('[data-affect-key="T3:thickness"]').getAttribute('data-verdict')) === 'same-object');
+  assert.match(await impact.textContent(), /先登 RW #1/);
+  assert.ok(await page.locator('[data-continue-key="T1:distortion"]').count());
+  await phase('rework', 'cert');
+
+  // 6) 另一工位已在返工件上独立检完 T2 厚度；原批经办人随后登记更正，替代被引用的原读数 #4。
+  const current = await page.evaluate(async rwId =>
+    (await fetch('/api/rework?id=P-023&rw=' + rwId)).json(), RW_ID);
+  const independent = await rwPost(page, 'rework-reading', {
+    rw: RW_ID, expected: current.rev, key: 'T2:thickness', instrument: 'gauge',
+    at: '2026-12-10T09:12:00.000Z', value: 757, analyst: '秦工', station: '第二工位',
+  }, 'rw-indep-t2-th-01');
+  assert.equal(independent.status, 201);
+  assert.equal(independent.body.result.reading.rid, 2);
+  const correction = await rwPost(page, 'correction', {
+    reading: 4, at: '2026-12-10T09:15:00.000Z', by: '何经办',
+    reason: '原批 T2 厚度读数誊号错误，该读数应更正为 758', value: 758,
+  }, 'rw-corr-c1-001');
+  assert.equal(correction.status, 201);
+  await page.locator('[data-refresh]').click();
+  const t2After = page.locator('[data-item-card="T2:thickness"]');
+  await page.locator('[data-item-card="T2:thickness"][data-correction="C1"]').waitFor();
+  assert.equal(await t2After.getAttribute('data-correction'), 'C1');
+  assert.equal(await t2After.getAttribute('data-rw-reading'), '2');
+  const t2Text = await t2After.textContent();
+  assert.match(t2Text, /替代引用 #4/);
+  assert.match(t2Text, /须重核|不受牵连/);
+  assert.match(t2Text, /独立 RW #2/);
+  assert.match(t2Text, /秦工/);
+  await phase('rework', 'correction');
+
+  // 7) 完成四件实物核查（工作台本地重渲染，保留核查进度）。
+  await page.locator('[data-workbench-open]').click();
+  await page.locator('[data-objects]').waitFor();
+  for (const oid of ['O1', 'O2', 'O3', 'O4']) {
+    await page.getByLabel('实物核查人').fill('林工');
+    await page.locator('[data-object-check="' + oid + '"]').click();
+    await page.locator('[data-object-ok="' + oid + '"]').waitFor();
+  }
+  assert.equal(await page.locator('[data-objects]').getAttribute('data-objects-checked'), '4');
+  assert.match(await page.locator('[data-object-card="O3"]').textContent(), /HC-2612-07/);
+  await page.locator('[data-refresh]').click();
+  await page.locator('[data-items][data-objects-checked="4"]').waitFor();
+  await phase('rework', 'objects');
+
+  // 8) 完成其余当次检测（9 项），逐项等待提交与整页核对完成，避免乐观版本竞争。
+  const remaining = [
+    ['T1:distortion', 12, '2026-12-10T09:20'],
+    ['T1:visual', 'clear', '2026-12-10T09:21'],
+    ['T2:distortion', 11, '2026-12-10T09:22'],
+    ['T2:visual', 'clear', '2026-12-10T09:23'],
+    ['T3:distortion', 19, '2026-12-10T09:24'],
+    ['T3:visual', 'clear', '2026-12-10T09:25'],
+    ['T4:thickness', 764, '2026-12-10T09:26'],
+    ['T4:distortion', 14, '2026-12-10T09:27'],
+    ['T4:visual', 'clear', '2026-12-10T09:28'],
+  ];
+  let expectedRid = 3;
+  for (const [key, value, at] of remaining) {
+    await rwMeasure(page, key, value, at, '林工');
+    await page.locator('[data-item-card="' + key + '"][data-rw-reading="' + expectedRid + '"]').waitFor();
+    expectedRid += 1;
+  }
+  await page.locator('[data-next-action="done"]').waitFor();
+  await phase('rework', 'measure');
+
+  // 9) 签发返工：release 选项仅在全部项目与实物核查满足后出现。
+  await page.locator('[data-workbench-open]').click();
+  const signForm = page.locator('[data-rw-sign-form]');
+  await signForm.waitFor();
+  assert.equal(await signForm.getByLabel('处置结果').locator('[value="release"]').count(), 1);
+  await signForm.getByLabel('处置结果').selectOption('release');
+  await signForm.getByLabel('返工负责人').fill('林工');
+  await signForm.getByLabel('返工签发说明').fill('单一表面厚度沿用原签发证据；T3 更换件经凭证核对；T2 更正项以第二工位独立实测为准');
+  await page.locator('[data-rw-sign]').click();
+  await page.locator('[data-rw-signed="' + RW_ID + '"]').waitFor();
+  const digest = await page.locator('[data-rw-digest]').first().getAttribute('data-rw-digest');
+  assert.match(digest, /^[0-9a-f]{64}$/);
+  await phase('rework', 'sign');
+
+  // 10) 签发后新旧凭据都可查；同名样件/同号读数在项目内辨明确认的是不同实物。
+  await page.locator('[data-trace-open]').click();
+  await page.locator('[data-trace-q]').waitFor();
+  await page.locator('[data-trace-q]').fill('T3');
+  await page.locator('[data-trace-search]').click();
+  const t3Group = page.locator('[data-trace-group="T3:thickness"]');
+  await t3Group.locator('[data-trace-match][data-scope="original"]').waitFor();
+  await t3Group.locator('[data-trace-match][data-scope="rework"]').waitFor();
+  const t3Pids = await t3Group.locator('[data-trace-match]').evaluateAll(nodes => nodes.map(node => node.dataset.physical));
+  assert.ok(t3Pids.includes('P023-T3'));
+  assert.ok(t3Pids.includes('P023-T3-NEW'));
+  assert.match(await t3Group.textContent(), /HC-2612-07/);
+  assert.match(await t3Group.textContent(), /P-023-1/);
+
+  await page.locator('[data-trace-q]').fill('1');
+  await page.locator('[data-trace-search]').click();
+  const t1Group = page.locator('[data-trace-group="T1:thickness"]');
+  await t1Group.locator('[data-trace-match][data-scope="original"][data-reading="1"]').waitFor();
+  assert.match(await t1Group.textContent(), /P023-T1/);
+  const sameNumberT3 = page.locator('[data-trace-group="T3:thickness"]');
+  await sameNumberT3.locator('[data-trace-match][data-scope="rework"][data-reading="1"]').waitFor();
+  assert.match(await sameNumberT3.textContent(), /P023-T3-NEW/);
+  await phase('rework', 'trace');
+
+  // 11) 原签发材料与返工签发归属在服务端均可复查。
+  const original = await page.evaluate(async () => (await fetch('/api/decision?id=P-023&number=1')).json());
+  assert.equal(original.material.cert, 'MAT-CERT-20261129-03');
+  const reworkView = await page.evaluate(async rwId =>
+    (await fetch('/api/rework?id=P-023&rw=' + rwId)).json(), RW_ID);
+  assert.equal(reworkView.rel.d, digest);
+  assert.equal(reworkView.rel.sd, original.digest);
+  assert.equal(reworkView.eval.state, 'eligible');
+  return { rwId: RW_ID, digest, t3Pids };
+}
+
 export async function narrow(page, origin, phase) {
   await page.goto(origin + '?id=P-022&view=check');
   await phase('check');

@@ -6,6 +6,16 @@ export function seal(value) {
   return createHash('sha256').update(JSON.stringify(hashable(value))).digest('hex');
 }
 
+function materialOf(raw) {
+  requireTruth(raw && typeof raw === 'object' && !Array.isArray(raw), 'material', '材料信息须为对象');
+  const clean = {};
+  for (const [key, label] of [['code', '材料牌号'], ['heat', '炉批号'], ['cert', '质证书号'], ['note', '材料说明']]) {
+    if (raw[key] != null && String(raw[key]).trim()) clean[key] = str(raw[key], 48, label);
+  }
+  requireTruth(Object.keys(clean).length > 0, 'material', '至少登记一项原批确认材料');
+  return clean;
+}
+
 export function sign(info, file, raw, at) {
   requireTruth(raw.expected === file.revision, 'stale', '检验证据已变化，必须重新核对', 409,
     { revision: file.revision });
@@ -19,6 +29,7 @@ export function sign(info, file, raw, at) {
   const payload = {
     batch: info.id, number: file.decisions.length + 1, evidenceRevision: file.revision, at,
     outcome: raw.outcome, inspector: str(raw.inspector, 28, '质量负责人'), note: str(raw.note, 160, '签发说明'),
+    material: raw.material == null ? null : materialOf(raw.material),
     evaluation, readings: structuredClone(file.readings),
   };
   const decision = { ...payload, digest: seal(payload) };

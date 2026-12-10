@@ -54,3 +54,36 @@ canvas { display: block; width: 100%; height: auto; background: #f4f8fd; }
 @media (max-width: 650px) { .columns { grid-template-columns: 1fr; } }
 textarea { width: 100%; resize: vertical; font: 0.9rem/1.4 ui-monospace, monospace; }
 code { overflow-wrap: anywhere; }
+.badge { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: .82rem; font-weight: 650;
+  background: #e3eaf0; color: #33505f; white-space: nowrap; }
+.badge-pass, .badge-carry, .badge-measured { background: #dcefe6; color: #18523a; }
+.badge-outlier, .badge-recheck { background: #f6ded8; color: #873924; }
+.badge-uncalibrated, .badge-missing, .badge-pending { background: #f3e8d2; color: #7a5410; }
+.next-action { border-width: 2px; border-color: #8e6720; background: #fffaf0; }
+.next-kicker { font-size: .8rem; letter-spacing: .12em; color: #8e6720; margin-bottom: 4px; }
+.next-action button { margin-top: 4px; }
+.rework-header h1 { font-size: clamp(1.4rem, 5vw, 2rem); }
+.material-line { font-weight: 600; color: #16384a; }
+.item-card h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.evidence-line { border-left: 4px solid #9db4c2; padding: 6px 10px; margin: 8px 0; background: #f2f7fa; border-radius: 0 4px 4px 0; }
+.carry-line { border-left-color: #236f58; background: #f0f8f4; }
+.measured-line { border-left-color: #154f71; background: #eef5fa; }
+.correction-line { border: 1px solid #d8a497; border-radius: 4px; padding: 8px 10px; background: #fdf3f0; }
+.item-action { margin-top: 8px; }
+.object-row { border-top: 1px solid #d4dde3; padding: 10px 0; }
+.object-row:first-of-type { border-top: 0; }
+.cert-form { margin-top: 8px; gap: 6px; }
+.impact { border: 1px solid #236f58; background: #f0f8f4; border-radius: 6px; padding: 10px 12px; margin: 10px 0; }
+.impact ul { margin: 6px 0 6px 18px; padding: 0; }
+.chip { display: inline-block; padding: 2px 10px; border: 1px solid #9db4c2; border-radius: 999px;
+  font-size: .82rem; background: #fff; }
+.target-line { font-weight: 650; color: #16384a; }
+.trace-match { border: 1px solid #d4dde3; border-radius: 6px; padding: 9px 11px; margin: 8px 0; background: #fff; }
+.trace-group .trace-match:first-of-type { margin-top: 6px; }
+.object-plan { border: 1px solid #d4dde3; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+.rework-entry { border-left: 4px solid #154f71; }
+@media (max-width: 650px) {
+  .rework-columns { grid-template-columns: 1fr; }
+  .rework-header .material-line { font-size: .92rem; }
+  input, select, button { min-height: 44px; }
+}
