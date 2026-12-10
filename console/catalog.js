@@ -8,7 +8,7 @@ function card(row) {
     link('查看 ' + row.id, { view: 'check', id: row.id }));
 }
 
-export async function catalog({ read, query, open }) {
+export async function render({ read, query, open }) {
   const args = { q: query.get('q') ?? '', line: query.get('line') ?? '', offset: query.get('offset') ?? '0' };
   const result = await read('lots', args);
   const term = el('input', { name: 'q', value: args.q, maxlength: 60 });

@@ -9,6 +9,7 @@ function describe(data, open) {
     el('p', {}, '检测 ' + entry.at + ' · 入账 ' + entry.recordedAt),
     el('p', {}, data.applied ? '裁决依据 · ' + stages[data.finding] : '该读数在本次签发前已被替代。'),
     entry.reason ? el('p', {}, '复测依据 ' + entry.reason) : null,
+    data.citedBy?.length ? el('p', {}, '被返工引用：' + data.citedBy.join('、')) : null,
     el('div', { class: 'line' },
       prior ? el('button', { type: 'button', onclick: () => void open(prior.id) },
         '查看原读数 #' + prior.id) : null,

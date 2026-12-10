@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openLedger } from '../book/ledger.js';
-import { fixtureRow, seed, stamp } from '../lot/fixtures.js';
+import { fixtureRow, seed, seedRework, stamp } from '../lot/fixtures.js';
 import { station } from '../server.js';
 
 async function serve(t, populated) {
@@ -103,6 +103,83 @@ test('导入与单笔录入竞争时整批提交失败且可重查，同版签�
   assert.deepEqual(responses.map(row => row.status).sort(), [201, 409]);
   const list = await (await get('/api/archive?id=P-021')).json();
   assert.equal(list.records.length, 1);
+});
+
+test('返工 HTTP 接口贯通创建、状态、凭证、检测、签发与凭据归属', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'pilot-http-'));
+  const reg = openLedger(join(folder, 'seed.sqlite3'), () => new Date(stamp));
+  seedRework(reg);
+  await mkdir(join(folder, 'assets'));
+  await writeFile(join(folder, 'index.html'), '<title>中试台</title>');
+  const app = station(reg, folder);
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  t.after(async () => {
+    await new Promise(resolve => app.close(resolve));
+    reg.close();
+    await rm(folder, { recursive: true, force: true });
+  });
+  const url = 'http://127.0.0.1:' + app.address().port;
+  const get = route => fetch(url + route);
+  const post = (operation, request, data, id = 'P-026-R1') => fetch(url + '/api/' + operation, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, request, data }),
+  });
+
+  const status = await (await get('/api/rework?id=P-026-R1')).json();
+  assert.equal(status.state, 'incomplete');
+  assert.deepEqual(status.next, { unit: 'T1', metric: 'distortion' });
+  assert.equal(status.units.find(row => row.unit === 'T4').findings[0].status, 'corrected');
+  assert.equal((await get('/api/rework?id=P-099-R1')).status, 404);
+  assert.equal((await get('/api/rework-decision?id=P-026-R1&number=1')).status, 404);
+
+  const voucher = await post('rework-voucher', 'voucher-t3', { unit: 'T3', code: 'V-501',
+    at: '2026-12-08T09:00:00.000Z', by: '物流组' });
+  assert.equal(voucher.status, 201);
+  const impact = await voucher.json();
+  assert.equal(impact.result.findings[0].status, 'olditem');
+  assert.deepEqual(impact.result.attributed, [{ id: 2, item: 'original' }]);
+  assert.ok(JSON.stringify(impact).length < 3072);
+  const replay = await post('rework-voucher', 'voucher-t3', { unit: 'T3', code: 'V-501',
+    at: '2026-12-08T09:00:00.000Z', by: '物流组' });
+  assert.equal(replay.status, 200);
+
+  const rows = [
+    ['T1', 'distortion', 'flat', 20], ['T1', 'visual', 'lens', 'clear'],
+    ['T2', 'distortion', 'flat', 21], ['T2', 'visual', 'lens', 'clear'],
+    ['T3', 'thickness', 'gauge', 758, 2, '更换后实测新件'], ['T3', 'distortion', 'flat', 19], ['T3', 'visual', 'lens', 'clear'],
+    ['T4', 'thickness', 'gauge', 757], ['T4', 'distortion', 'flat', 22], ['T4', 'visual', 'lens', 'clear'],
+  ];
+  for (const [index, [unit, metric, instrument, value, replaces, reason]] of rows.entries()) {
+    const response = await post('rework-reading', 'measure-' + index, {
+      unit, metric, instrument, value, at: '2026-12-09T09:0' + index + ':00.000Z',
+      analyst: '何工', replaces: replaces ?? null, reason: reason ?? '' });
+    assert.equal(response.status, 201);
+  }
+  const ready = await (await get('/api/rework?id=P-026-R1')).json();
+  assert.equal(ready.state, 'eligible');
+  const signed = await post('rework-sign', 'sign-rework', { expected: { revision: ready.revision, batch: ready.batchRevision },
+    outcome: 'release', inspector: '周工', note: '返工复核完成' });
+  assert.equal(signed.status, 201);
+  const decision = await signed.json();
+  assert.equal(decision.result.readings.length, 13);
+
+  const frozen = await (await get('/api/rework-decision?id=P-026-R1&number=1')).json();
+  assert.equal(frozen.digest, decision.result.digest);
+  const carryProof = await (await get('/api/rework-evidence?id=P-026-R1&number=1&origin=carry&reading=4')).json();
+  assert.equal(carryProof.item, 'original');
+  assert.equal(carryProof.source.batch, 'P-026');
+  const sessionProof = await (await get('/api/rework-evidence?id=P-026-R1&number=1&origin=session&reading=7')).json();
+  assert.equal(sessionProof.item, 'replacement');
+  assert.equal(sessionProof.voucher.code, 'V-501');
+  assert.equal((await get('/api/rework-evidence?id=P-026-R1&number=1&origin=carry&reading=7')).status, 404);
+  const originalProof = await (await get('/api/evidence?id=P-026&number=1&reading=7')).json();
+  assert.equal(originalProof.entry.value, 760);
+  assert.equal(sessionProof.entry.value, 758);
+  const cited = await (await get('/api/evidence?id=P-026&number=1&reading=4')).json();
+  assert.deepEqual(cited.citedBy, ['P-026-R1']);
+  const reworks = await (await get('/api/reworks?id=P-026')).json();
+  assert.equal(reworks.records[0].outcome, 'release');
+  assert.equal(reworks.records[0].dirty, false);
 });
 
 test('资源缓存策略、已知路径、畸形 JSON 和请求上限各有反馈', async t => {

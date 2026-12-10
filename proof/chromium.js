@@ -65,6 +65,7 @@ export async function observe(browser, origin, scenario, narrow = false) {
       }),
       coverage: execution(coverage, origin), cls: layout(observed.shifts),
       viewport: observed.viewport, width: observed.width, marks: observed.marks,
+      resources: observed.resources,
     };
   } finally {
     await session.close();

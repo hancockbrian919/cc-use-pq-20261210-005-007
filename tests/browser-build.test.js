@@ -13,7 +13,7 @@ test('真实打包让分布和凭据模块只在各自工作区载入', async t 
   const split = await build('split', join(root, 'split'));
   const full = await build('single', join(root, 'single'));
   const main = split.chunks.find(row => row.entry);
-  assert.equal(main.dynamic.length, 5);
+  assert.equal(main.dynamic.length, 8);
   assert.equal(full.chunks.length, 1);
   assert.ok(main.bytes < full.chunks[0].bytes);
   assert.ok(main.brotli < full.chunks[0].brotli);

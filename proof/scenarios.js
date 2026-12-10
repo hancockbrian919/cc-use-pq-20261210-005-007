@@ -163,3 +163,77 @@ export async function narrow(page, origin, phase) {
   await phase('chart');
   return { status, readings, alternate };
 }
+
+async function measure(page, unit, metric, value, reason) {
+  assert.equal(await page.getByLabel('样件').inputValue(), unit);
+  assert.equal(await page.getByLabel('检测项目').inputValue(), metric);
+  await page.getByLabel('检测设备').selectOption({ thickness: 'gauge', distortion: 'flat', visual: 'lens' }[metric]);
+  if (metric === 'visual') await page.getByLabel('读数').selectOption(value);
+  else await page.getByLabel('读数', { exact: true }).fill(value);
+  if (reason) await page.getByLabel('实测依据').fill(reason);
+  await page.getByLabel('检验员').fill('何工');
+  await page.getByLabel('检测时间（UTC）').fill('2026-12-09T09:00');
+  await click(page, '登记检测');
+  await page.locator('[data-finding="' + unit + ':' + metric + '"][data-status="pass"]').waitFor();
+}
+
+export async function rework(page, origin, phase) {
+  await page.goto(origin + '?view=rework&id=P-026-R1');
+  await page.locator('[data-entry]').waitFor();
+  assert.equal(await page.locator('[data-next]').getAttribute('data-next'), 'T1:distortion');
+  assert.equal(await page.getByLabel('样件').inputValue(), 'T1');
+  assert.equal(await page.getByLabel('检测项目').inputValue(), 'distortion');
+  await phase('rework', 'entry');
+
+  await page.locator('[data-finding="T2:thickness"][data-status="pass"]').waitFor();
+  assert.match(await page.locator('[data-finding="T2:thickness"]').textContent(), /沿用 原批#4/);
+  assert.match(await page.locator('[data-finding="T4:thickness"]').textContent(), /原批已更正（#10→#14）/);
+  assert.match(await page.locator('[data-finding="T1:thickness"]').textContent(), /当次 #1/);
+  assert.match(await page.locator('[data-finding="T3:thickness"]').textContent(), /待换件凭证/);
+
+  await page.getByLabel('凭证编号').fill('V-501');
+  await page.getByLabel('经办人').fill('物流组');
+  await page.getByLabel('更换时间（UTC）').fill('2026-12-08T09:00');
+  await click(page, '登记换件凭证');
+  await page.locator('[data-voucher="T3"]').waitFor();
+  assert.match(await page.locator('[data-finding="T3:thickness"]').textContent(), /待新件实测/);
+  assert.match(await page.locator('[data-attributed="T3"]').textContent(), /保留读数：#2 → 原实物/);
+  await phase('rework', 'voucher');
+
+  await measure(page, 'T1', 'distortion', '20');
+  await measure(page, 'T1', 'visual', 'clear');
+  await measure(page, 'T2', 'distortion', '21');
+  await measure(page, 'T2', 'visual', 'clear');
+  await measure(page, 'T3', 'thickness', '758', '更换后实测新件');
+  await measure(page, 'T3', 'distortion', '19');
+  await measure(page, 'T3', 'visual', 'clear');
+  await measure(page, 'T4', 'thickness', '757');
+  await measure(page, 'T4', 'distortion', '22');
+  await measure(page, 'T4', 'visual', 'clear');
+  await page.locator('[data-next=""]').waitFor();
+  await phase('rework', 'measure');
+
+  await page.getByLabel('处置结果').selectOption('release');
+  await page.getByLabel('质量负责人').fill('周工');
+  await page.getByLabel('签发说明').fill('返工复核完成，新件实测合格');
+  await click(page, '签发返工结论');
+  await page.locator('[data-rework-signed="1"]').waitFor();
+  await phase('rework-archive', 'sign');
+  assert.equal(await page.locator('[data-frozen]').count(), 13);
+  await click(page, '核查 当次#7');
+  await page.locator('[data-proof="session:7"]').waitFor();
+  assert.match(await page.locator('[data-proof="session:7"]').textContent(), /更换件 · 凭证 V-501/);
+  await click(page, '核查 沿用#4');
+  await page.locator('[data-proof="carry:4"]').waitFor();
+  const carryProof = await page.locator('[data-proof="carry:4"]').textContent();
+  assert.match(carryProof, /原批 P-026 · 原签发 #1/);
+  assert.match(carryProof, /确认实物 原实物/);
+  assert.match(carryProof, /同号读数确认不同实物/);
+  const originalProof = await (await page.request.get(origin + '/api/evidence?id=P-026&number=1&reading=7')).json();
+  const sessionProof = await (await page.request.get(origin + '/api/rework-evidence?id=P-026-R1&number=1&origin=session&reading=7')).json();
+  assert.equal(originalProof.entry.value, 760);
+  assert.equal(sessionProof.entry.value, 758);
+  assert.equal(sessionProof.item, 'replacement');
+  await phase('rework-archive', 'evidence');
+  return { carryProof, sessionItem: sessionProof.item, originalValue: originalProof.entry.value };
+}

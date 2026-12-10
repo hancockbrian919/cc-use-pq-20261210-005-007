@@ -29,23 +29,39 @@ function valueFor(metric, value) {
   return integer(value, 0, 3000, '测量读数');
 }
 
-export function capture(info, file, raw, recordedAt) {
+export function retestBasis(previous, details, raw) {
+  requireTruth(raw.replaces === previous.id, 'retest', '请明确选择当前读数作为复测依据', 409);
+  requireTruth(!previous.valid && details.valid && previous.at < details.at,
+    'retest', '仅可用检测时间更晚的有效设备复测失准读数', 422);
+  return { replaces: previous.id, reason: str(raw.reason, 120, '复测依据') };
+}
+
+export function captureAs(info, file, raw, recordedAt, succeed) {
   const details = unitSpec(info, raw, recordedAt);
   const previous = currentReadings(file).get(raw.unit + ':' + raw.metric);
   let replaces = null;
   let reason = null;
-  if (previous) {
-    requireTruth(raw.replaces === previous.id, 'retest', '请明确选择当前读数作为复测依据', 409);
-    requireTruth(!previous.valid && details.valid && previous.at < details.at,
-      'retest', '仅可用检测时间更晚的有效设备复测失准读数', 422);
-    replaces = previous.id;
-    reason = str(raw.reason, 120, '复测依据');
-  } else {
-    requireTruth(raw.replaces == null, 'retest', '原读数不属于此样件与指标', 409);
-  }
+  if (previous) ({ replaces, reason } = succeed(previous, details, raw));
+  else requireTruth(raw.replaces == null, 'retest', '原读数不属于此样件与指标', 409);
   const row = { id: file.readings.length + 1, ...details, value: valueFor(raw.metric, raw.value),
     analyst: str(raw.analyst, 28, '检验员'), replaces, reason };
   file.readings.push(row);
+  return row;
+}
+
+export function capture(info, file, raw, recordedAt) {
+  return captureAs(info, file, raw, recordedAt, retestBasis);
+}
+
+export function correct(info, file, raw, recordedAt) {
+  const row = captureAs(info, file, raw, recordedAt, (previous, details, input) => {
+    requireTruth(previous.valid, 'correct', '失准读数请登记复测而非更正', 409);
+    requireTruth(input.replaces === previous.id, 'correct', '更正须指明当前读数', 409);
+    requireTruth(details.valid && previous.at < details.at, 'correct',
+      '更正须使用有效设备且检测时间更晚', 422);
+    return { replaces: previous.id, reason: str(input.reason, 120, '更正说明') };
+  });
+  row.correction = true;
   return row;
 }
 
